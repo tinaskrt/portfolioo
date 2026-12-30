@@ -1,36 +1,67 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Maria Cristina Florida — Interactive 3D Personal Portfolio
+
+A cinematic 3D personal portfolio website built with **Next.js (App Router)**, **React**, **TypeScript**, **Tailwind CSS**, **Three.js / React Three Fiber / Drei**, **GSAP ScrollTrigger**, **Lenis**, **Framer Motion**, **Firebase** (Authentication & Cloud Firestore), and **Cloudinary** (image & PDF media hosting via secure server-side uploads).
+
+## Key Experience Flow
+
+**HOME** (Cinematic 3D Forest Hero) → **ABOUT ME** (3-Column Personal Intro + Portrait + View CV) → **EDUCATION & EXPERIENCE** (2-Column Dynamic Timelines) → **INTERACTIVE 3D GLASS FOLDERS** (`Projects`, `Certificates`, `Awards`) → **PORTFOLIO** (Sticky Secondary Nav + Project Detail Modal + Certificate & Award Lightbox Viewers) → **CONTACT** (Validated Form + Social Links)
+
+Plus a protected **`/admin`** dashboard for managing every section, uploading portrait/CV/project/certificate/award assets with live progress bars, and triaging contact messages.
 
 ## Getting Started
 
-First, run the development server:
+1. **Install dependencies:**
+   ```bash
+   npm install
+   ```
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+2. **Configure environment variables:**
+   Copy `.env.example` to `.env.local` and fill in your Firebase web app config:
+   ```bash
+   cp .env.example .env.local
+   ```
+   Optional server-only variables for Contact Form email forwarding:
+   - `RESEND_API_KEY`
+   - `CONTACT_RECIPIENT_EMAIL`
+   - `CONTACT_FROM_EMAIL`
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+   > **Security:** Never prefix secrets like `RESEND_API_KEY` with `NEXT_PUBLIC_`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+3. **Run locally:**
+   ```bash
+   npm run dev
+   ```
+   Open [http://localhost:3000](http://localhost:3000) for the public portfolio and [http://localhost:3000/admin](http://localhost:3000/admin) for the Admin Dashboard.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Firebase & Cloudinary Setup
 
-## Learn More
+1. Create a Firebase project (free Spark plan works!) and enable:
+   - **Authentication** (Email/Password and/or Google Sign-In; add `localhost` and your Vercel domain under Authorized Domains)
+   - **Cloud Firestore** (Standard Edition)
+2. Deploy Firestore security rules:
+   ```bash
+   npx firebase-tools@latest deploy --only firestore:rules
+   ```
+3. Create a free [Cloudinary](https://cloudinary.com) account and add your server-only credentials to `.env.local` (and Vercel Environment Variables):
+   - `CLOUDINARY_CLOUD_NAME`
+   - `CLOUDINARY_API_KEY`
+   - `CLOUDINARY_API_SECRET`
+   - `CLOUDINARY_UPLOAD_FOLDER` (optional, defaults to `portfolio`)
+4. Grant admin access to your account by creating a document in Firestore at:
+   ```
+   admins/{your-firebase-auth-uid}
+   ```
+   with field `{ role: "admin" }` (or by setting the custom claim `admin: true` via the Firebase Admin SDK).
 
-To learn more about Next.js, take a look at the following resources:
+> **Note:** All uploads go through `/api/upload`, which verifies the caller's Firebase ID token and admin status, validates file type/magic bytes and size (`10 MB` max), signs requests server-side without ever exposing `CLOUDINARY_API_SECRET` to the browser, and cleans up replaced assets automatically.
+>
+> **Cloudinary permissions troubleshooting:** If uploads return `missing permissions (actions=["create"])`, open the Cloudinary Console → Settings → API Keys. Regenerate or copy a valid API Key/API Secret pair for the configured cloud, enable upload/create access in the account security or subaccount restrictions, update `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` in `.env.local`, and add the same values to Vercel Environment Variables before redeploying.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+> **Note:** Until records are added through `/admin`, the public site shows tasteful, non-fabricated editable placeholders so you never display invented personal details.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploying to Vercel
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Push this repository to GitHub.
+2. Import it in [Vercel](https://vercel.com).
+3. Add all environment variables from `.env.example` in **Project Settings → Environment Variables**.
+4. Deploy. Add your production Vercel domain to Firebase **Authentication → Settings → Authorized domains**.

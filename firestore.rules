@@ -1,0 +1,561 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Personal portfolio website of Maria Cristina Florida (Next.js + Firebase Standard).
+// Public portfolio collections are intentionally readable without authentication.
+// Administrative writes require either the `admin: true` custom claim OR a matching
+// document in `admins/{uid}` (provisioned exclusively via Console / Admin SDK).
+//
+// Notes aligned with `src/types/portfolio.ts` and `src/lib/validation.ts`:
+//   - Optional string/URL/email fields may be omitted or set to "" (do NOT send null).
+//   - URL fields accept valid `http(s)://` URLs OR safe single-leading-slash
+//     relative paths (e.g., `/images/portrait-placeholder.jpg`, blocking `//` and `..`).
+//   - `year`, `startYear`, `endYear`, `startDate`, `endDate`, `issueDate`, `date`
+//     are strings (e.g., "2024", "May 2024", "Present").
+//   - `createdAt` and `updatedAt` are Firestore Timestamps (`serverTimestamp()`).
+//   - Public `messages` creation MUST use `serverTimestamp()` for `createdAt`
+//     and set `status` to `'unread'`.
+//
+// Collection: admins
+// Document ID: {uid} (Firebase Auth UID)
+// Access: read own doc only; write denied (Console / Admin SDK only)
+//
+// Collection: profile
+// Document ID: main (writes restricted to docId == 'main')
+// Fields:
+//   - fullName: string (required, 1..120 chars)
+//   - tagline: string (optional, 0..240 chars)
+//   - intro: string (optional, 0..1000 chars)
+//   - bio: string (optional, 0..5000 chars)
+//   - interests: string (optional, 0..2000 chars)
+//   - goals: string (optional, 0..2000 chars)
+//   - profileImageUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - cvUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - email: string (optional, "" or valid email 3..254 chars) - public contact email
+//   - location: string (optional, 0..160 chars)
+//   - socials: map (optional, allowed social keys only, each "" or valid URL / path <= 2048 chars)
+//   - updatedAt: timestamp (required)
+//
+// Collection: education
+// Document ID: auto-generated / custom
+// Fields:
+//   - school: string (required, 1..200 chars)
+//   - degree: string (required, 1..200 chars)
+//   - startYear: string (optional, 0..24 chars)
+//   - endYear: string (optional, 0..24 chars)
+//   - description: string (optional, 0..3000 chars)
+//   - highlights: list<string> (optional, max 20 items, each <= 300 chars)
+//   - order: number (required, 0..100000)
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp (required)
+//
+// Collection: experience
+// Document ID: auto-generated / custom
+// Fields:
+//   - position: string (required, 1..200 chars)
+//   - organization: string (required, 1..200 chars)
+//   - startDate: string (optional, 0..40 chars)
+//   - endDate: string (optional, 0..40 chars)
+//   - description: string (optional, 0..4000 chars)
+//   - location: string (optional, 0..160 chars)
+//   - type: string enum (required, 'work' | 'internship' | 'activity')
+//   - order: number (required, 0..100000)
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp (required)
+//
+// Collection: projects
+// Document ID: auto-generated / custom
+// Fields:
+//   - title: string (required, 1..180 chars)
+//   - shortDescription: string (required, 1..400 chars)
+//   - overview: string (optional, 0..6000 chars)
+//   - objectives: string (optional, 0..4000 chars)
+//   - features: list<string> (optional, max 30 items, each <= 300 chars)
+//   - technologies: list<string> (optional, max 30 items, each <= 80 chars)
+//   - category: string (optional, 0..100 chars)
+//   - role: string (optional, 0..240 chars)
+//   - thumbnailUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - galleryUrls: list<string> (optional, max 12 items, each "" or valid URL / safe relative path <= 2048 chars)
+//   - liveUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - repoUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - year: string (optional, 0..24 chars)
+//   - featured: bool (required)
+//   - order: number (required, 0..100000)
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp (required)
+//
+// Collection: certificates
+// Document ID: auto-generated / custom
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - issuer: string (required, 1..200 chars)
+//   - issueDate: string (optional, 0..40 chars)
+//   - imageUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - fileUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - credentialUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - description: string (optional, 0..2000 chars)
+//   - order: number (required, 0..100000)
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp (required)
+//
+// Collection: awards
+// Document ID: auto-generated / custom
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - organization: string (required, 1..200 chars)
+//   - date: string (optional, 0..40 chars)
+//   - imageUrl: string (optional, "" or valid URL / safe relative path <= 2048 chars)
+//   - description: string (optional, 0..2000 chars)
+//   - order: number (required, 0..100000)
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp (required)
+//
+// Collection: messages (contains submitter PII; strictly admin-read only)
+// Document ID: auto-generated
+// Fields:
+//   - name: string (required, 1..120 chars, immutable on update)
+//   - email: string (required, 3..254 chars, email regex, immutable on update)
+//   - subject: string (required, 1..200 chars, immutable on update)
+//   - body: string (required, 1..5000 chars, immutable on update)
+//   - status: string enum (required, 'unread' on create; 'unread' | 'read' | 'archived' on update)
+//   - createdAt: timestamp (required, == request.time on create, immutable on update)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Trusted authority only: custom claim `admin == true` OR presence in `admins/{uid}`.
+    // Uses .get('admin', false) to avoid evaluation error when custom claim is absent.
+    function isAdmin() {
+      return isAuthenticated() &&
+        (request.auth.token.get('admin', false) == true ||
+         exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    // Accepts http(s):// URLs or safe single-slash relative paths (blocks //, .., javascript:, data:).
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 2048 &&
+        (url.matches('^https://[^\\s]+$') ||
+         url.matches('^http://[^\\s]+$') ||
+         (url.matches('^/[a-zA-Z0-9._\\-][a-zA-Z0-9._\\-/]*$') && !url.matches('.*\\.\\..*')));
+    }
+
+    function isOptionalUrl(data, field) {
+      return !(field in data) || data[field] == '' || isValidUrl(data[field]);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 254 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isOptionalEmail(data, field) {
+      return !(field in data) || data[field] == '' || isValidEmail(data[field]);
+    }
+
+    function isValidOrder(val) {
+      return val is number && val >= 0 && val <= 100000;
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp;
+    }
+
+    // Bounded deep string-list inspection (max 20 items, every element validated inline).
+    function isValidStringList20(items, maxItemLen) {
+      return items is list &&
+        items.size() <= 20 &&
+        (items.size() <= 0 || (items[0] is string && items[0].size() <= maxItemLen)) &&
+        (items.size() <= 1 || (items[1] is string && items[1].size() <= maxItemLen)) &&
+        (items.size() <= 2 || (items[2] is string && items[2].size() <= maxItemLen)) &&
+        (items.size() <= 3 || (items[3] is string && items[3].size() <= maxItemLen)) &&
+        (items.size() <= 4 || (items[4] is string && items[4].size() <= maxItemLen)) &&
+        (items.size() <= 5 || (items[5] is string && items[5].size() <= maxItemLen)) &&
+        (items.size() <= 6 || (items[6] is string && items[6].size() <= maxItemLen)) &&
+        (items.size() <= 7 || (items[7] is string && items[7].size() <= maxItemLen)) &&
+        (items.size() <= 8 || (items[8] is string && items[8].size() <= maxItemLen)) &&
+        (items.size() <= 9 || (items[9] is string && items[9].size() <= maxItemLen)) &&
+        (items.size() <= 10 || (items[10] is string && items[10].size() <= maxItemLen)) &&
+        (items.size() <= 11 || (items[11] is string && items[11].size() <= maxItemLen)) &&
+        (items.size() <= 12 || (items[12] is string && items[12].size() <= maxItemLen)) &&
+        (items.size() <= 13 || (items[13] is string && items[13].size() <= maxItemLen)) &&
+        (items.size() <= 14 || (items[14] is string && items[14].size() <= maxItemLen)) &&
+        (items.size() <= 15 || (items[15] is string && items[15].size() <= maxItemLen)) &&
+        (items.size() <= 16 || (items[16] is string && items[16].size() <= maxItemLen)) &&
+        (items.size() <= 17 || (items[17] is string && items[17].size() <= maxItemLen)) &&
+        (items.size() <= 18 || (items[18] is string && items[18].size() <= maxItemLen)) &&
+        (items.size() <= 19 || (items[19] is string && items[19].size() <= maxItemLen));
+    }
+
+    function isOptionalStringList20(data, field, maxItemLen) {
+      return !(field in data) || isValidStringList20(data[field], maxItemLen);
+    }
+
+    // Bounded deep string-list inspection (max 30 items, every element validated inline).
+    function isValidStringList30(items, maxItemLen) {
+      return items is list &&
+        items.size() <= 30 &&
+        (items.size() <= 0 || (items[0] is string && items[0].size() <= maxItemLen)) &&
+        (items.size() <= 1 || (items[1] is string && items[1].size() <= maxItemLen)) &&
+        (items.size() <= 2 || (items[2] is string && items[2].size() <= maxItemLen)) &&
+        (items.size() <= 3 || (items[3] is string && items[3].size() <= maxItemLen)) &&
+        (items.size() <= 4 || (items[4] is string && items[4].size() <= maxItemLen)) &&
+        (items.size() <= 5 || (items[5] is string && items[5].size() <= maxItemLen)) &&
+        (items.size() <= 6 || (items[6] is string && items[6].size() <= maxItemLen)) &&
+        (items.size() <= 7 || (items[7] is string && items[7].size() <= maxItemLen)) &&
+        (items.size() <= 8 || (items[8] is string && items[8].size() <= maxItemLen)) &&
+        (items.size() <= 9 || (items[9] is string && items[9].size() <= maxItemLen)) &&
+        (items.size() <= 10 || (items[10] is string && items[10].size() <= maxItemLen)) &&
+        (items.size() <= 11 || (items[11] is string && items[11].size() <= maxItemLen)) &&
+        (items.size() <= 12 || (items[12] is string && items[12].size() <= maxItemLen)) &&
+        (items.size() <= 13 || (items[13] is string && items[13].size() <= maxItemLen)) &&
+        (items.size() <= 14 || (items[14] is string && items[14].size() <= maxItemLen)) &&
+        (items.size() <= 15 || (items[15] is string && items[15].size() <= maxItemLen)) &&
+        (items.size() <= 16 || (items[16] is string && items[16].size() <= maxItemLen)) &&
+        (items.size() <= 17 || (items[17] is string && items[17].size() <= maxItemLen)) &&
+        (items.size() <= 18 || (items[18] is string && items[18].size() <= maxItemLen)) &&
+        (items.size() <= 19 || (items[19] is string && items[19].size() <= maxItemLen)) &&
+        (items.size() <= 20 || (items[20] is string && items[20].size() <= maxItemLen)) &&
+        (items.size() <= 21 || (items[21] is string && items[21].size() <= maxItemLen)) &&
+        (items.size() <= 22 || (items[22] is string && items[22].size() <= maxItemLen)) &&
+        (items.size() <= 23 || (items[23] is string && items[23].size() <= maxItemLen)) &&
+        (items.size() <= 24 || (items[24] is string && items[24].size() <= maxItemLen)) &&
+        (items.size() <= 25 || (items[25] is string && items[25].size() <= maxItemLen)) &&
+        (items.size() <= 26 || (items[26] is string && items[26].size() <= maxItemLen)) &&
+        (items.size() <= 27 || (items[27] is string && items[27].size() <= maxItemLen)) &&
+        (items.size() <= 28 || (items[28] is string && items[28].size() <= maxItemLen)) &&
+        (items.size() <= 29 || (items[29] is string && items[29].size() <= maxItemLen));
+    }
+
+    function isOptionalStringList30(data, field, maxItemLen) {
+      return !(field in data) || isValidStringList30(data[field], maxItemLen);
+    }
+
+    // Bounded deep URL-list inspection (max 12 items, every element "" or valid URL/path).
+    function isValidOptionalUrlList12(items) {
+      return items is list &&
+        items.size() <= 12 &&
+        (items.size() <= 0 || items[0] == '' || isValidUrl(items[0])) &&
+        (items.size() <= 1 || items[1] == '' || isValidUrl(items[1])) &&
+        (items.size() <= 2 || items[2] == '' || isValidUrl(items[2])) &&
+        (items.size() <= 3 || items[3] == '' || isValidUrl(items[3])) &&
+        (items.size() <= 4 || items[4] == '' || isValidUrl(items[4])) &&
+        (items.size() <= 5 || items[5] == '' || isValidUrl(items[5])) &&
+        (items.size() <= 6 || items[6] == '' || isValidUrl(items[6])) &&
+        (items.size() <= 7 || items[7] == '' || isValidUrl(items[7])) &&
+        (items.size() <= 8 || items[8] == '' || isValidUrl(items[8])) &&
+        (items.size() <= 9 || items[9] == '' || isValidUrl(items[9])) &&
+        (items.size() <= 10 || items[10] == '' || isValidUrl(items[10])) &&
+        (items.size() <= 11 || items[11] == '' || isValidUrl(items[11]));
+    }
+
+    function isOptionalUrlList12(data, field) {
+      return !(field in data) || isValidOptionalUrlList12(data[field]);
+    }
+
+    function isOptionalSocialUrl(mapData, key) {
+      return !(key in mapData) || mapData[key] == '' || isValidUrl(mapData[key]);
+    }
+
+    function isValidSocials(socials) {
+      return socials is map &&
+        socials.size() <= 18 &&
+        socials.keys().hasOnly([
+          'github', 'linkedin', 'facebook', 'instagram', 'twitter', 'x',
+          'youtube', 'tiktok', 'behance', 'dribbble', 'website', 'medium',
+          'devto', 'kaggle', 'orcid', 'scholar', 'discord', 'telegram'
+        ]) &&
+        isOptionalSocialUrl(socials, 'github') &&
+        isOptionalSocialUrl(socials, 'linkedin') &&
+        isOptionalSocialUrl(socials, 'facebook') &&
+        isOptionalSocialUrl(socials, 'instagram') &&
+        isOptionalSocialUrl(socials, 'twitter') &&
+        isOptionalSocialUrl(socials, 'x') &&
+        isOptionalSocialUrl(socials, 'youtube') &&
+        isOptionalSocialUrl(socials, 'tiktok') &&
+        isOptionalSocialUrl(socials, 'behance') &&
+        isOptionalSocialUrl(socials, 'dribbble') &&
+        isOptionalSocialUrl(socials, 'website') &&
+        isOptionalSocialUrl(socials, 'medium') &&
+        isOptionalSocialUrl(socials, 'devto') &&
+        isOptionalSocialUrl(socials, 'kaggle') &&
+        isOptionalSocialUrl(socials, 'orcid') &&
+        isOptionalSocialUrl(socials, 'scholar') &&
+        isOptionalSocialUrl(socials, 'discord') &&
+        isOptionalSocialUrl(socials, 'telegram');
+    }
+
+    // ===============================================================
+    // Domain Validators (called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidProfile(data) {
+      return hasOnlyAllowedFields(data, [
+          'fullName', 'tagline', 'intro', 'bio', 'interests', 'goals',
+          'profileImageUrl', 'cvUrl', 'email', 'location', 'socials', 'updatedAt'
+        ]) &&
+        hasRequiredFields(data, ['fullName', 'updatedAt']) &&
+        isValidString(data.fullName, 1, 120) &&
+        isOptionalString(data, 'tagline', 0, 240) &&
+        isOptionalString(data, 'intro', 0, 1000) &&
+        isOptionalString(data, 'bio', 0, 5000) &&
+        isOptionalString(data, 'interests', 0, 2000) &&
+        isOptionalString(data, 'goals', 0, 2000) &&
+        isOptionalUrl(data, 'profileImageUrl') &&
+        isOptionalUrl(data, 'cvUrl') &&
+        isOptionalEmail(data, 'email') &&
+        isOptionalString(data, 'location', 0, 160) &&
+        (!('socials' in data) || isValidSocials(data.socials)) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEducation(data) {
+      return hasOnlyAllowedFields(data, [
+          'school', 'degree', 'startYear', 'endYear', 'description',
+          'highlights', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(data, ['school', 'degree', 'order', 'createdAt', 'updatedAt']) &&
+        isValidString(data.school, 1, 200) &&
+        isValidString(data.degree, 1, 200) &&
+        isOptionalString(data, 'startYear', 0, 24) &&
+        isOptionalString(data, 'endYear', 0, 24) &&
+        isOptionalString(data, 'description', 0, 3000) &&
+        isOptionalStringList20(data, 'highlights', 300) &&
+        isValidOrder(data.order) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExperience(data) {
+      return hasOnlyAllowedFields(data, [
+          'position', 'organization', 'startDate', 'endDate', 'description',
+          'location', 'type', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'position', 'organization', 'type', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.position, 1, 200) &&
+        isValidString(data.organization, 1, 200) &&
+        isOptionalString(data, 'startDate', 0, 40) &&
+        isOptionalString(data, 'endDate', 0, 40) &&
+        isOptionalString(data, 'description', 0, 4000) &&
+        isOptionalString(data, 'location', 0, 160) &&
+        data.type is string && data.type in ['work', 'internship', 'activity'] &&
+        isValidOrder(data.order) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProject(data) {
+      return hasOnlyAllowedFields(data, [
+          'title', 'shortDescription', 'overview', 'objectives', 'features',
+          'technologies', 'category', 'role', 'thumbnailUrl', 'galleryUrls',
+          'liveUrl', 'repoUrl', 'year', 'featured', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'title', 'shortDescription', 'featured', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.title, 1, 180) &&
+        isValidString(data.shortDescription, 1, 400) &&
+        isOptionalString(data, 'overview', 0, 6000) &&
+        isOptionalString(data, 'objectives', 0, 4000) &&
+        isOptionalStringList30(data, 'features', 300) &&
+        isOptionalStringList30(data, 'technologies', 80) &&
+        isOptionalString(data, 'category', 0, 100) &&
+        isOptionalString(data, 'role', 0, 240) &&
+        isOptionalUrl(data, 'thumbnailUrl') &&
+        isOptionalUrlList12(data, 'galleryUrls') &&
+        isOptionalUrl(data, 'liveUrl') &&
+        isOptionalUrl(data, 'repoUrl') &&
+        isOptionalString(data, 'year', 0, 24) &&
+        data.featured is bool &&
+        isValidOrder(data.order) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCertificate(data) {
+      return hasOnlyAllowedFields(data, [
+          'title', 'issuer', 'issueDate', 'imageUrl', 'fileUrl',
+          'credentialUrl', 'description', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(data, ['title', 'issuer', 'order', 'createdAt', 'updatedAt']) &&
+        isValidString(data.title, 1, 200) &&
+        isValidString(data.issuer, 1, 200) &&
+        isOptionalString(data, 'issueDate', 0, 40) &&
+        isOptionalUrl(data, 'imageUrl') &&
+        isOptionalUrl(data, 'fileUrl') &&
+        isOptionalUrl(data, 'credentialUrl') &&
+        isOptionalString(data, 'description', 0, 2000) &&
+        isValidOrder(data.order) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAward(data) {
+      return hasOnlyAllowedFields(data, [
+          'title', 'organization', 'date', 'imageUrl',
+          'description', 'order', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(data, ['title', 'organization', 'order', 'createdAt', 'updatedAt']) &&
+        isValidString(data.title, 1, 200) &&
+        isValidString(data.organization, 1, 200) &&
+        isOptionalString(data, 'date', 0, 40) &&
+        isOptionalUrl(data, 'imageUrl') &&
+        isOptionalString(data, 'description', 0, 2000) &&
+        isValidOrder(data.order) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessageBase(data) {
+      return hasOnlyAllowedFields(data, [
+          'name', 'email', 'subject', 'body', 'status', 'createdAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'name', 'email', 'subject', 'body', 'status', 'createdAt'
+        ]) &&
+        isValidString(data.name, 1, 120) &&
+        isValidEmail(data.email) &&
+        isValidString(data.subject, 1, 200) &&
+        isValidString(data.body, 1, 5000) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMessageCreate(data) {
+      return isValidMessageBase(data) &&
+        data.status == 'unread' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidMessageUpdate(data) {
+      return isValidMessageBase(data) &&
+        areImmutableFieldsUnchanged(['name', 'email', 'subject', 'body', 'createdAt']) &&
+        data.status is string &&
+        data.status in ['unread', 'read', 'archived'];
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Admins allowlist — provisioned only via Firebase Console or Admin SDK.
+    match /admins/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // 2. Public portfolio profile (writes strictly limited to `main`).
+    match /profile/{docId} {
+      allow read: if true;
+      allow create: if isAdmin() && docId == 'main' && isValidProfile(request.resource.data);
+      allow update: if isAdmin() && docId == 'main' && isValidProfile(request.resource.data);
+      allow delete: if isAdmin() && docId == 'main';
+    }
+
+    // 3. Education records.
+    match /education/{docId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidEducation(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidEducation(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 4. Work, internship, and activity experience records.
+    match /experience/{docId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidExperience(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidExperience(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 5. Portfolio projects.
+    match /projects/{docId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidProject(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidProject(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 6. Certificates.
+    match /certificates/{docId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidCertificate(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidCertificate(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 7. Awards & honors.
+    match /awards/{docId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidAward(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidAward(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 8. Contact form messages (public create with strict validation; admin-only read/update/delete).
+    match /messages/{docId} {
+      allow read: if isAdmin();
+      allow create: if isValidMessageCreate(request.resource.data);
+      allow update: if isAdmin() && isValidMessageUpdate(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 9. Default deny catch-all.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
